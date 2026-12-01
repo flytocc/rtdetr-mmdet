@@ -358,8 +358,6 @@ class DEIMV2TransformerDecoderLayer(DFINETransformerDecoderLayer):
         else:
             self.cross_attn = MultiNumPointsMultiScaleDeformableAttention(
                 **self.cross_attn_cfg)
-        self.cross_attn.value_proj = nn.Identity()
-        self.cross_attn.output_proj = nn.Identity()
 
         self.embed_dims = self.self_attn.embed_dims
         self.ffn = SwiGLUFFN(**self.ffn_cfg)
