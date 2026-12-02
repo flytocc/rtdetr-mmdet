@@ -90,19 +90,38 @@ class DINOv3STAs(nn.Module):
     ):
         super(DINOv3STAs, self).__init__()
         if 'dinov3' in name:
+            strict = True
+            if name.startswith('eupe_'):
+                name = name.removeprefix('eupe_')
+                strict = False
             self.dinov3 = DinoVisionTransformer(name=name)
             if weights_path is not None and os.path.exists(weights_path):
                 print(f'Loading ckpt from {weights_path}...')
-                self.dinov3.load_state_dict(torch.load(weights_path, 'cpu'))
+                self.dinov3.load_state_dict(torch.load(weights_path, 'cpu'), strict=strict)
             else:
                 print('Training DINOv3 from scratch...')
+        elif name in {'nvidia/C-RADIOv4-SO400M'}:
+            # Instantiate a RADIO model.
+            import torch.distributed as dist
+            from transformers import AutoModel
+            if not dist.is_initialized() or dist.get_rank() == 0:
+                # Pull the model on rank 0 first.
+                model = AutoModel.from_pretrained(name, trust_remote_code=True)
+            if dist.is_initialized():
+                dist.barrier()
+                if dist.get_rank() > 0:
+                    # Now pull the model from cache on other ranks.
+                    model = AutoModel.from_pretrained(name, trust_remote_code=True)
+            assert not finetune
+            model.eval()
+            self.dinov3 = model.radio_model
         else:
             self.dinov3 =  VisionTransformer(embed_dim=embed_dim, num_heads=num_heads, return_layers=interaction_indexes)
             if weights_path is not None and os.path.exists(weights_path):
                 print(f'Loading ckpt from {weights_path}...')
                 self.dinov3._model.load_state_dict(torch.load(weights_path))
             else:
-                print('Training ViT-Tiny from scratch...')
+                print('Training ViTs from scratch...')
 
         embed_dim = self.dinov3.embed_dim
         self.interaction_indexes = interaction_indexes
@@ -112,6 +131,7 @@ class DINOv3STAs(nn.Module):
             'The length of interaction_indexes should be 3 or 4.'
         return_c1 = len(interaction_indexes) == 4
 
+        self.finetune = finetune
         if not finetune:
             self.dinov3.eval()
             self.dinov3.requires_grad_(False)
@@ -142,16 +162,34 @@ class DINOv3STAs(nn.Module):
             self.convs.insert(0, nn.Conv2d(embed_dim + conv_inplane, hidden_dim, kernel_size=1, stride=1, padding=0, bias=False))
             self.norms.insert(0, nn.SyncBatchNorm(hidden_dim))
 
+    def train(self, mode = True):
+        super().train(mode)
+        if not self.finetune:
+            self.dinov3.eval()  # dropout
+            self.dinov3.requires_grad_(False)
+        return self
+
     def forward(self, x):
         # Code for matching with oss
         H_c, W_c = x.shape[2] // 16, x.shape[3] // 16
         H_toks, W_toks = x.shape[2] // self.patch_size, x.shape[3] // self.patch_size
         bs, C, h, w = x.shape
 
-        if len(self.interaction_indexes) > 0 and isinstance(self.dinov3, DinoVisionTransformer):
-            all_layers = self.dinov3.get_intermediate_layers(
-                x, n=self.interaction_indexes, return_class_token=True
-            )
+        if len(self.interaction_indexes) > 0:
+            if isinstance(self.dinov3, DinoVisionTransformer):
+                all_layers = self.dinov3.get_intermediate_layers(
+                    x, n=self.interaction_indexes, return_class_token=True
+                )
+            else:
+                all_layers = self.dinov3.forward_intermediates(
+                    x,
+                    indices=self.interaction_indexes,
+                    return_prefix_tokens=True,
+                    norm=True,
+                    output_fmt='NLC',
+                    intermediates_only=True,
+                )
+                all_layers = [(o.features, o.summary) for o in all_layers]
         else:
             all_layers = self.dinov3(x)
 

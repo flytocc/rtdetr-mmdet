@@ -140,6 +140,30 @@ Models:
           box AP: 62.5
     Weights: https://github.com/flytocc/rtdetr-mmdet/releases/download/deimv2/deimv2_dinov3_vitl16_8xb2-36e_coco-c5da6da3.pth
 
+  - Name: deimv2_cradio_so400m_8xb4-24e_coco
+    In Collection: DEIM
+    Config: configs/deimv2/deimv2_cradio_so400m_8xb4-24e_coco.py
+    Metadata:
+      Epochs: 24
+    Results:
+      - Task: Object Detection
+        Dataset: COCO
+        Metrics:
+          box AP: 61.0
+    Weights: 
+
+  - Name: deimv2_eupe_vits16_8xb4-68e_coco
+    In Collection: DEIM
+    Config: configs/deimv2/deimv2_eupe_vits16_8xb4-68e_coco.py
+    Metadata:
+      Epochs: 68
+    Results:
+      - Task: Object Detection
+        Dataset: COCO
+        Metrics:
+          box AP: 56.2
+    Weights: https://github.com/flytocc/rtdetr-mmdet/releases/download/mask-rtdetr/deimv2_eupe_vits16_8xb4-68e_coco-a97f4e63.pth
+
   - Name: deimv2-ins_dinov3_x_8xb4-58e_coco
     In Collection: DEIM
     Config: configs/deimv2/deimv2-ins_dinov3_x_8xb4-58e_coco.py
